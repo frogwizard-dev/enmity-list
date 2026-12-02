@@ -1,5 +1,10 @@
 # EnmityList
 
+## 0.5.0
+
+- Your lead or threat % now shows on more enemies than your target: your focus, and the enemy under your mouse (FrogLib 1.14.0).
+- Where the game hides your threat, the dot still turns red for an enemy that's on you and green for one that isn't (the game draws the colour from its hidden answer), rather than going grey; the threat % beside its nameplate shows there too.
+
 ## 0.4.4
 
 - The threat lab's lines and /enmity's replies wait for the end of combat when they come during it (a line printed in combat taints the chat history, as EllesmereUI found). Shared code: FrogLib 1.13.0.

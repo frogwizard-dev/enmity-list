@@ -2,7 +2,7 @@
 ## Title: EnmityList
 ## Category: Frog Wizard
 ## Notes: An FFXIV-style aggro viewer: the enemies you're fighting, with threat and health.
-## Version: 0.4.4
+## Version: 0.5.0
 ## OptionalDeps: EllesmereUI
 ## SavedVariables: EnmityListDB
 ## SavedVariablesPerCharacter: EnmityListLab

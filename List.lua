@@ -47,6 +47,10 @@ local THREAT_COLORS = {
     [3] = { 0.95, 0.25, 0.20 },
 }
 local NO_THREAT = { 0.55, 0.55, 0.55 }
+-- Where the game hides how much threat you have, it still says (secretly) whether the enemy is on you: red or green,
+-- drawn by the game from the hidden yes/no.
+local TANKING = CreateColor(THREAT_COLORS[3][1], THREAT_COLORS[3][2], THREAT_COLORS[3][3], 1)
+local CALM = CreateColor(THREAT_COLORS[0][1], THREAT_COLORS[0][2], THREAT_COLORS[0][3], 1)
 -- The health line: FFXIV's engaged and not-yet-engaged colours (FrogLib.Color.XIV).
 local ENGAGED, PASSIVE = FrogLib.Color.XIV.engaged, FrogLib.Color.XIV.passive
 
@@ -141,14 +145,20 @@ local function StyleRow(row)
     row.health.bar:SetShown(db.showHealth)
 end
 
--- entry: { name, situation, percent, gap, health, maxHealth, engaged, mark, targeted, instant }
+-- entry: { name, situation, tanking, percent, gap, health, maxHealth, engaged, mark, targeted, instant }
 local function FillRow(row, entry)
     -- Cleared first: text set while a font file is still loading can render blank, and
     -- rewriting the same text doesn't redraw it.
     row.name:SetText("")
     row.name:SetText(entry.name)
-    local dotColor = entry.situation and THREAT_COLORS[entry.situation] or NO_THREAT
-    row.dot:SetVertexColor(dotColor[1], dotColor[2], dotColor[3])
+    if entry.situation == nil and FrogLib.issecret(entry.tanking) then
+        if not pcall(row.dot.SetVertexColorFromBoolean, row.dot, entry.tanking, TANKING, CALM) then
+            row.dot:SetVertexColor(NO_THREAT[1], NO_THREAT[2], NO_THREAT[3])
+        end
+    else
+        local dotColor = entry.situation and THREAT_COLORS[entry.situation] or NO_THREAT
+        row.dot:SetVertexColor(dotColor[1], dotColor[2], dotColor[3])
+    end
     if ns.db.showThreat then SetThreatText(row.threat, entry) end
     row.health:SetValues(entry.health, entry.maxHealth, entry.instant)
     local color = entry.engaged and ENGAGED or PASSIVE
@@ -314,14 +324,19 @@ function List:Refresh(instant)
         HidePlateLabels()
         local targetPlate = C_NamePlate.GetNamePlateForUnit("target")
         for i, unit in ipairs(units) do
-            -- Threat reads as secret through a plate's token, plainly through "target": your target's read that way.
-            local _, _, percent = UnitDetailedThreatSituation("player", FrogLib.Threat.Readable(unit))
+            -- Threat reads as secret through a plate's token, plainly through "target", and through your focus or
+            -- mouseover when either is this enemy (FrogLib's Threat.Readable, wide).
+            local readable = Threat.Readable(unit, true)
+            local tanking, status, percent = UnitDetailedThreatSituation("player", readable)
             local entry = entryPool[i] or {}
             entryPool[i] = entry
             entry.name = FrogLib.Unit.Name(unit)
-            entry.situation = Safe(UnitThreatSituation("player", unit))
+            -- The detailed status hides with the threat numbers; the plain situation may still show where they're
+            -- hidden; failing both, the secret "on you or not" colours the dot (FillRow).
+            entry.situation = Safe(status) or Safe(UnitThreatSituation("player", readable))
+            entry.tanking = tanking
             entry.percent = percent
-            entry.gap = ThreatGap(unit)
+            entry.gap = ThreatGap(unit, true)
             entry.health, entry.maxHealth = UnitHealth(unit), UnitHealthMax(unit)
             entry.engaged = Safe(UnitAffectingCombat(unit))
             entry.mark = GetRaidTargetIndex(unit) -- may be secret (FillRow)
@@ -329,8 +344,10 @@ function List:Refresh(instant)
             entry.targeted = targetPlate ~= nil and C_NamePlate.GetNamePlateForUnit(unit) == targetPlate
             entry.instant = instant
             if i <= db.maxRows then entries[i] = entry end
-            -- On its nameplate too, once you're on its threat list (FrogPlates shows the same on its own).
-            if db.plates and entry.situation ~= nil and not FrogPlatesShown() then
+            -- On its nameplate too, once you're on its threat list (FrogPlates shows the same on its own); where the game
+            -- hides it, the % still shows (secret, it only goes into the text).
+            local listed = entry.situation ~= nil or FrogLib.issecret(entry.percent)
+            if db.plates and listed and not FrogPlatesShown() then
                 local label = PlateLabel(unit)
                 if label then
                     SetThreatText(label, entry)
@@ -421,6 +438,7 @@ loader:SetScript("OnEvent", function(_, event, addonName)
     if event == "ADDON_LOADED" and addonName == ADDON then
         EnmityListDB = EnmityListDB or {}
         EnmityListDB.driverMode = nil -- leftover from the clickable version
+        EnmityListDB.clicks = nil -- the click rows of an unreleased 0.5.0 (the game refuses targeting through nameplates)
         FrogLib.Util.CopyDefaults(ns.defaults, EnmityListDB)
         ns.db = EnmityListDB
     elseif event == "PLAYER_LOGIN" then
